@@ -166,23 +166,22 @@ constructor(
                 .Factory()
                 .setCache(playerCache)
                 .setCacheWriteDataSinkFactory(null) // PREVENTS DEADLOCKS! Don't write to playerCache here; just read from it!
-                .setUpstreamDataSourceFactory(
-                    OkHttpDataSource.Factory(streamHttpClient)
-                        .setUserAgent(com.music.innertube.models.YouTubeClient.USER_AGENT_WEB),
-                ),
+                .setUpstreamDataSourceFactory {
+                    // Downloads are fetched in bounded ranges: see RangeChunkingDataSource.
+                    RangeChunkingDataSource(
+                        upstream = OkHttpDataSource.Factory(streamHttpClient)
+                            .setUserAgent(com.music.innertube.models.YouTubeClient.USER_AGENT_WEB)
+                            .createDataSource(),
+                        onStreamRejected = ::onDownloadStreamRejected,
+                    )
+                },
         ) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
-            val length = if (dataSpec.length >= 0) dataSpec.length else 1
             Timber.tag("DownloadDiagnostics").d("dataSourceFactory triggered for mediaId=$mediaId, position=${dataSpec.position}, length=${dataSpec.length}")
 
             if (dataSpec.uri.scheme == "http" || dataSpec.uri.scheme == "https") {
                 val cached = songUrlCache[mediaId]
-                return@Factory if (cached != null) {
-                    dataSpec.withUri(cached.url.toUri())
-                        .withRequestHeaders(dataSpec.httpRequestHeaders + cached.requestHeaders)
-                } else {
-                    dataSpec
-                }
+                return@Factory if (cached != null) dataSpec.forDownload(mediaId, cached) else dataSpec
             }
 
             val knownContentLength = database.getSongByIdBlocking(mediaId)?.format?.contentLength
@@ -198,8 +197,7 @@ constructor(
 
             songUrlCache[mediaId]?.let { cachedStream ->
                 Timber.tag("DownloadDiagnostics").d("Using cached stream URL from valid songUrlCache for $mediaId")
-                return@Factory dataSpec.withUri(cachedStream.url.toUri())
-                    .withRequestHeaders(dataSpec.httpRequestHeaders + cachedStream.requestHeaders)
+                return@Factory dataSpec.forDownload(mediaId, cachedStream)
             }
             Timber.tag("DownloadDiagnostics").w("No valid cached URL found for $mediaId. Triggering heavy network playback resolution!")
             val cacheGeneration = songUrlCache.generation(mediaId)
@@ -217,7 +215,7 @@ constructor(
                         isExplicit = song?.explicit,
                         isUploaded = song?.isUploaded,
                     ),
-                    allowBoundedRange = false,
+                    allowBoundedRange = true,
                     preferM4a = false,
                 )
                 if (initialAttempt.isSuccess) {
@@ -267,7 +265,7 @@ constructor(
                                     isExplicit = candidate.explicit,
                                     isUploaded = false,
                                 ),
-                                allowBoundedRange = false,
+                                allowBoundedRange = true,
                                 preferM4a = false,
                             )
                             if (candidateAttempt.isFailure) {
@@ -280,7 +278,7 @@ constructor(
                                         isExplicit = candidate.explicit,
                                         isUploaded = false,
                                     ),
-                                    allowBoundedRange = false,
+                                    allowBoundedRange = true,
                                     preferM4a = true,
                                 )
                             }
@@ -380,15 +378,15 @@ constructor(
             }
 
             val streamUrl = activePlaybackData.streamUrl
-            // Downloads MUST NOT use bounded range chunks because ProgressiveDownloader terminates
-            // upon reaching dataSpec.length. Setting bounded range truncated downloads to 512 KB!
+            // The DataSpec itself must stay unbounded (ProgressiveDownloader stops at dataSpec.length, which used to
+            // truncate downloads to 512 KB). RangeChunkingDataSource splits the read into bounded requests instead.
             val cachedStream = CachedStreamUrl(
                 url = streamUrl,
                 requestHeaders = activePlaybackData.streamHeaders,
                 clientName = activePlaybackData.streamClient,
-                requireBoundedRange = false,
-                rangeChunkSizeBytes = 0L,
-                useRangeChunks = false,
+                requireBoundedRange = activePlaybackData.requireBoundedRange,
+                rangeChunkSizeBytes = activePlaybackData.rangeChunkSizeBytes,
+                useRangeChunks = activePlaybackData.useRangeChunks,
             )
 
             songUrlCache.put(
@@ -397,13 +395,44 @@ constructor(
                 requestHeaders = activePlaybackData.streamHeaders,
                 clientName = activePlaybackData.streamClient,
                 expiresInSeconds = activePlaybackData.streamExpiresInSeconds,
-                requireBoundedRange = false,
-                rangeChunkSizeBytes = 0L,
-                useRangeChunks = false,
+                requireBoundedRange = cachedStream.requireBoundedRange,
+                rangeChunkSizeBytes = cachedStream.rangeChunkSizeBytes,
+                useRangeChunks = cachedStream.useRangeChunks,
                 expectedGeneration = cacheGeneration,
             )
-            dataSpec.withResolvedStream(cachedStream)
+            Timber.tag("DownloadDiagnostics").d("Download stream for $mediaId: client=${activePlaybackData.streamClient}, itag=${format.itag}, length=$actualContentLength, boundedRange=${cachedStream.requireBoundedRange}")
+            dataSpec.forDownload(mediaId, cachedStream)
         }
+
+    private fun DataSpec.forDownload(mediaId: String, stream: CachedStreamUrl): DataSpec {
+        val isYouTube = stream.clientName != "JioSaavn" && stream.url.contains("googlevideo.com")
+        val chunkSize = when {
+            !isYouTube -> 0L
+            (stream.requireBoundedRange || stream.useRangeChunks) && stream.rangeChunkSizeBytes > 0L ->
+                minOf(stream.rangeChunkSizeBytes, RangeChunkingDataSource.DEFAULT_CHUNK_SIZE)
+            else -> RangeChunkingDataSource.DEFAULT_CHUNK_SIZE
+        }
+        val chunkHeaders = buildMap {
+            if (chunkSize > 0L) {
+                put(RangeChunkingDataSource.CHUNK_SIZE_HEADER, chunkSize.toString())
+                database.getSongByIdBlocking(mediaId)?.format?.contentLength?.takeIf { it > 0L }?.let {
+                    put(RangeChunkingDataSource.TOTAL_LENGTH_HEADER, it.toString())
+                }
+            }
+        }
+        return withUri(stream.url.toUri())
+            .withRequestHeaders(httpRequestHeaders + stream.requestHeaders + chunkHeaders)
+    }
+
+    /** A stream URL got 403/410 mid-download: forget it and its client so the automatic retry resolves another. */
+    private fun onDownloadStreamRejected(mediaId: String?) {
+        mediaId ?: return
+        songUrlCache.clientName(mediaId)?.let { client ->
+            Timber.tag("DownloadDiagnostics").w("Stream from $client rejected while downloading $mediaId; retrying with another client")
+            com.music.vivi.utils.InnerTubeXPlayer.markStreamClientFailed(mediaId, client)
+        }
+        songUrlCache.invalidate(mediaId)
+    }
 
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)

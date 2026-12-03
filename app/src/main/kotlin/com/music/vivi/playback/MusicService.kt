@@ -514,19 +514,25 @@ class MusicService :
     lateinit var player: ExoPlayer
         private set
 
-    // What the media session sees: the player, plus pocket volume-key handling while the screen is off.
-    private lateinit var sessionPlayer: PocketVolumeSessionPlayer
-
-    private fun createSessionPlayer(target: Player) = PocketVolumeSessionPlayer(
-        player = target,
-        context = this,
-        onSkipNext = { if (player.hasNextMediaItem()) player.seekToNext() },
-        onSkipPrevious = { if (player.currentPosition > 3000L) player.seekTo(0) else player.seekToPrevious() },
-    )
+    // Hold-a-volume-key track skipping while the screen is off (see PocketVolumeKeys).
+    private val pocketVolumeKeys by lazy {
+        PocketVolumeKeys(
+            context = this,
+            sessionCompat = {
+                if (::mediaSession.isInitialized) {
+                    runCatching { androidx.media3.session.ViviSessionAccess.sessionCompat(mediaSession) }.getOrNull()
+                } else {
+                    null
+                }
+            },
+            onSkipNext = { if (player.hasNextMediaItem()) player.seekToNext() },
+            onSkipPrevious = { if (player.currentPosition > 3000L) player.seekTo(0) else player.seekToPrevious() },
+        )
+    }
 
     private fun updatePocketVolumeKeys(screenOff: Boolean) {
-        if (!::sessionPlayer.isInitialized) return
-        sessionPlayer.setRemoteVolumeKeys(screenOff && dataStore.get(ScreenOffVolumeSkipKey, false))
+        if (!::mediaSession.isInitialized) return
+        pocketVolumeKeys.setActive(screenOff && dataStore.get(ScreenOffVolumeSkipKey, false))
     }
 
     private var secondaryPlayer: ExoPlayer? = null
@@ -708,7 +714,7 @@ class MusicService :
         }
         mediaSession =
             MediaLibrarySession
-                .Builder(this, createSessionPlayer(player).also { sessionPlayer = it }, mediaLibrarySessionCallback)
+                .Builder(this, player, mediaLibrarySessionCallback)
                 .setSessionActivity(
                     PendingIntent.getActivity(
                         this,
@@ -2216,6 +2222,7 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        pocketVolumeKeys.ensureApplied()
         // Force Repeat One if the player ignored it and auto-advanced
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
             if (previousMediaItemIndex != C.INDEX_UNSET && previousMediaItemIndex < player.mediaItemCount) {
@@ -4114,10 +4121,9 @@ class MusicService :
         sleepTimer.player = player
 
         try {
-            val pocketKeys = sessionPlayer.remoteVolumeKeys
-            sessionPlayer = createSessionPlayer(player)
-            (mediaSession as MediaSession).player = sessionPlayer
-            sessionPlayer.setRemoteVolumeKeys(pocketKeys)
+            (mediaSession as MediaSession).player = player
+            // Swapping the player resets the session to local volume handling.
+            pocketVolumeKeys.ensureApplied()
         } catch (e: Exception) {
             timber.log.Timber.e(e, "Failed to swap player in MediaSession")
         }
