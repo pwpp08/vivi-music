@@ -67,6 +67,11 @@ class WebSession private constructor(private val name: String, private val domai
     /** Forgets the session here and the service's cookies in its WebView jar (other services keep theirs). */
     fun clear(ctx: Context) {
         prefs(ctx).edit().clear().apply()
+        clearCookies()
+    }
+
+    /** The service's cookies out of this account's jar; what is stored here stays. */
+    fun clearCookies() {
         runCatching {
             val cm = jar()
             domains.forEach { d ->

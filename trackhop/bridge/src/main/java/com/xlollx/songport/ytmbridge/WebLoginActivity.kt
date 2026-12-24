@@ -267,6 +267,9 @@ class WebLoginActivity : ComponentActivity() {
                 else -> { setResult(RESULT_CANCELED); finish() }
             }
         }
+        // A Spotify account that is not signed in starts without Spotify's old cookies: those of an
+        // earlier refused attempt, or of another account, would otherwise be carried into this one.
+        if (service == SPOTIFY && !SpotifyBridge.session(slot).isConnected(applicationContext)) SpotifyBridge.session(slot).clearCookies()
         web.loadUrl(when (service) {
             APPLE -> AppleBridge.HOME
             DEEZER -> DeezerBridge.LOGIN_URL
@@ -295,7 +298,8 @@ class WebLoginActivity : ComponentActivity() {
      *   screen, platform, how navigator's properties are defined) and blocked a WebView whose user
      *   agent, client hints and patched navigator.userAgentData said desktop Chrome on Windows while
      *   everything else said Android. A plain mobile browser has nothing to disagree with.
-     * - Spotify and Deezer: desktop Chrome, as before (Spotify refuses a "wv" user agent).
+     * - Spotify: Chrome on this phone while signing in, desktop Chrome in the web player.
+     * - Deezer: desktop Chrome, as before.
      */
     /**
      * "Continue with Google": Google refuses its sign-in to a desktop identity on a phone ("This
@@ -309,20 +313,48 @@ class WebLoginActivity : ComponentActivity() {
         val url = request.url
         if (url.scheme != "https") return false
         val google = BridgeUa.isGoogleSignIn(url.host)
-        val changed = if (google) BridgeUa.native(view) else BridgeUa.desktopAgain(this, view)
+        val spotifySignIn = service == SPOTIFY && BridgeUa.isSpotifySignIn(url.host)
+        val changed = when {
+            google -> BridgeUa.native(view)
+            spotifySignIn -> BridgeUa.phoneChrome(this, view)
+            else -> BridgeUa.desktopAgain(this, view)
+        }
         if (!changed) return false
-        BridgeNet.log(service, if (google) "sign-in: Google's page, with the phone's own browser identity" else "sign-in: back from Google, desktop identity again")
-        // Back from Google the page goes on as it is (the identity counts from the next load): a
-        // second load of Google's answer would only add a step to Back, and Google refuses it (400).
-        if (!google || !request.method.equals("GET", ignoreCase = true)) return false
-        view.loadUrl(url.toString())
+        BridgeNet.log(service, when {
+            google -> "sign-in: Google's page, with the phone's own browser identity"
+            spotifySignIn -> "sign-in: ${url.host} as Chrome on this phone (${BridgeUa.describe()})"
+            else -> "sign-in: ${url.host}, desktop identity again"
+        })
+        // Both ways, a GET is stopped before it leaves and loaded again with the new identity. Back
+        // from Google that matters: the answer (Spotify's /login/google/redirect?code=…) went out with
+        // the phone's "wv" identity, Spotify refused it and showed its sign-in page again, so
+        // "Continue with Google" never finished. A form's POST goes on as it is.
+        if (!request.method.equals("GET", ignoreCase = true)) return false
+        view.loadUrl(withAccountChoice(url).toString())
         return true
+    }
+
+    /**
+     * Google's sign-in for a service asks which Google account, every time: the phone's WebView may
+     * already hold one (the YouTube Music sign-in, another service), and Google would take it without
+     * asking, even when the service's account is on another one ("No Spotify account found").
+     */
+    private fun withAccountChoice(url: Uri): Uri {
+        val oauth = url.host == "accounts.google.com" && url.path.orEmpty().startsWith("/o/oauth2/")
+        if (!oauth || url.getQueryParameter("prompt") != null) return url
+        return url.buildUpon().appendQueryParameter("prompt", "select_account").build()
     }
 
     private fun identity(w: WebView) {
         when (service) {
             APPLE -> Unit
             SOUNDCLOUD -> BridgeUa.dropAppHeader(w)
+            // Spotify's sign-in starts on accounts.spotify.com as Chrome on this phone ([BridgeUa.phoneChrome]);
+            // the web player (open.spotify.com) gets the desktop identity back when the page goes there.
+            SPOTIFY -> {
+                BridgeUa.apply(this, w)
+                if (BridgeUa.phoneChrome(this, w)) BridgeNet.log(SPOTIFY, "sign-in started as Chrome on this phone (${BridgeUa.describe()})")
+            }
             else -> BridgeUa.apply(this, w)
         }
     }

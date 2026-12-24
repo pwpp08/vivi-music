@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
@@ -58,7 +57,7 @@ import java.util.UUID
  * the right page filled in (a sync's editor with source, target and options set, or a tool), so
  * the person checks and saves. Shown on the empty Syncs tab, after the first service is connected,
  * and as a small card on the Syncs tab while there are few syncs. Only what this build has: the
- * charts, the backup, the duplicates and the Wrapped are on every build.
+ * charts, the backup and the duplicates are on every build.
  */
 enum class IdeaKind {
     /** The service's weekly playlist kept whole: Discover Weekly, Discover Mix, New Music Mix (archive mode). */
@@ -71,8 +70,6 @@ enum class IdeaKind {
     CHART,
     /** Duplicates in a playlist (Tools › Duplicates). */
     DEDUPE,
-    /** The Wrapped (Discover). */
-    WRAPPED,
 }
 
 /**
@@ -89,7 +86,7 @@ object ServiceIdeas {
     /**
      * What fits [p]: its weekly playlist where Trackhop can read it, the backup, its liked songs
      * as a playlist where it has both, its country's chart where it takes new playlists, the
-     * duplicates where it can remove tracks, the Wrapped.
+     * duplicates where it can remove tracks.
      */
     fun forProvider(p: MusicProvider, quickRoute: Boolean = false): List<Idea> = buildList {
         val writes = p.canWrite && p.canCreatePlaylists
@@ -100,7 +97,6 @@ object ServiceIdeas {
         if (writes && p.supportsLikedSongs) add(Idea(IdeaKind.LIKED, p.id))
         if (writes) add(Idea(IdeaKind.CHART, p.id))
         if (p.canRemoveTracks) add(Idea(IdeaKind.DEDUPE, p.id))
-        add(Idea(IdeaKind.WRAPPED, p.id))
     }
 
     private const val SPOTIFY_OFFICIAL = "spotify"
@@ -172,7 +168,6 @@ private fun Idea.icon(): ImageVector = when (kind) {
     IdeaKind.LIKED -> Icons.Filled.Favorite
     IdeaKind.CHART -> Icons.AutoMirrored.Filled.TrendingUp
     IdeaKind.DEDUPE -> Icons.Filled.CleaningServices
-    IdeaKind.WRAPPED -> Icons.Filled.AutoAwesome
 }
 
 @Composable
@@ -182,7 +177,6 @@ private fun Idea.title(): String = when (kind) {
     IdeaKind.LIKED -> stringResource(R.string.th_idea_liked_title)
     IdeaKind.CHART -> stringResource(R.string.th_idea_chart_title)
     IdeaKind.DEDUPE -> stringResource(R.string.th_idea_dedupe_title)
-    IdeaKind.WRAPPED -> stringResource(R.string.th_idea_wrapped_title)
 }
 
 @Composable
@@ -193,7 +187,6 @@ private fun Idea.description(service: String): String = when (kind) {
     IdeaKind.LIKED -> stringResource(R.string.th_idea_liked_desc)
     IdeaKind.CHART -> stringResource(R.string.th_idea_chart_desc, ServiceIdeas.chart(LocalContext.current).second, service)
     IdeaKind.DEDUPE -> stringResource(R.string.th_idea_dedupe_desc)
-    IdeaKind.WRAPPED -> stringResource(R.string.th_idea_wrapped_desc)
 }
 
 /** The ideas for [p] as a list of rows, each a tap away from its page. */
