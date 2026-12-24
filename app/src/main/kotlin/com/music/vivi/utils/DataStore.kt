@@ -25,7 +25,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.properties.ReadOnlyProperty
 
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    produceMigrations = { listOf(AppDefaultsMigration) },
+)
 
 operator fun <T> DataStore<Preferences>.get(key: Preferences.Key<T>): T? =
     if (ViviPrefCache.isInitialized()) {
