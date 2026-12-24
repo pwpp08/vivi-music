@@ -1172,6 +1172,7 @@ class MusicService :
                     runCatching {
                         // Convert back to proper queue type
                         val restoredQueue = queue.toQueue()
+                        val waitingPlayNext = readPersistedPlayNext()
                         // Wait for player initialization before playing
                         scope.launch {
                             playerInitialized.first { it }
@@ -1179,6 +1180,7 @@ class MusicService :
                                 playQueue(
                                     queue = restoredQueue,
                                     playWhenReady = false,
+                                    waitingPlayNext = waitingPlayNext,
                                 )
                             }
                         }
@@ -1410,6 +1412,7 @@ class MusicService :
 
     private fun clearPersistedQueueFiles() {
         runCatching { filesDir.resolve(PERSISTENT_QUEUE_FILE).delete() }
+        runCatching { filesDir.resolve(PERSISTENT_PLAY_NEXT_FILE).delete() }
         runCatching { filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete() }
         runCatching { filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).delete() }
     }
@@ -1598,6 +1601,7 @@ class MusicService :
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
+        waitingPlayNext: List<Pair<Int, String>> = emptyList(),
     ) {
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
 
@@ -1606,7 +1610,7 @@ class MusicService :
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")
             scope.launch {
                 playerInitialized.first { it }
-                playQueue(queue, playWhenReady)
+                playQueue(queue, playWhenReady, waitingPlayNext)
             }
             return
         }
@@ -1680,6 +1684,14 @@ class MusicService :
                     },
                     initialStatus.position,
                 )
+                // Songs that were still waiting in the play-next line when this queue was saved
+                val timeline = player.currentTimeline
+                pendingPlayNext.clear()
+                waitingPlayNext
+                    .filter { (index, id) ->
+                        index in 0 until timeline.windowCount && player.getMediaItemAt(index).mediaId == id
+                    }
+                    .mapTo(pendingPlayNext) { (index, _) -> timeline.windowUid(index) }
                 player.prepare()
                 player.playWhenReady = playWhenReady
             }
@@ -1701,7 +1713,6 @@ class MusicService :
 
         val currentMediaMetadata = player.currentMetadata ?: return
 
-        val currentIndex = player.currentMediaItemIndex
         val currentMediaId = currentMediaMetadata.id
 
         scope.launch(SilentHandler) {
@@ -1729,13 +1740,7 @@ class MusicService :
                 }
 
                 if (radioItems.isNotEmpty()) {
-                    val itemCount = player.mediaItemCount
-
-                    if (itemCount > currentIndex + 1) {
-                        player.removeMediaItems(currentIndex + 1, itemCount)
-                    }
-
-                    player.addMediaItems(currentIndex + 1, radioItems)
+                    replaceUpcoming(radioItems)
                     if (player.shuffleModeEnabled) {
                         val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
                         applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
@@ -1761,11 +1766,7 @@ class MusicService :
                                 .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
 
                             if (radioItems.isNotEmpty()) {
-                                val itemCount = player.mediaItemCount
-                                if (itemCount > currentIndex + 1) {
-                                    player.removeMediaItems(currentIndex + 1, itemCount)
-                                }
-                                player.addMediaItems(currentIndex + 1, radioItems)
+                                replaceUpcoming(radioItems)
                                 if (player.shuffleModeEnabled) {
                                     val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
                                     applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
@@ -1882,29 +1883,42 @@ class MusicService :
 
     // Songs queued with "Play next" that haven't started yet, in the order they were added. They always play right
     // after the current song, one after the other, whatever else gets added to the queue in the meantime.
-    private val pendingPlayNext = mutableListOf<String>()
+    // Kept as queue entry uids rather than song ids: the same song is often also in the playlist being played, and
+    // that other copy must not be mistaken for the one that is waiting.
+    private val pendingPlayNext = mutableListOf<Any>()
 
-    /** Queue positions of [pendingPlayNext], in play order, searched from just after the current song. */
+    private fun Timeline.windowUid(index: Int): Any = getWindow(index, Timeline.Window()).uid
+
+    /** Queue positions of [pendingPlayNext], in play order. */
     private fun pendingPlayNextIndices(): List<Int> {
-        val count = player.mediaItemCount
-        val current = player.currentMediaItemIndex
-        if (count == 0 || pendingPlayNext.isEmpty()) return emptyList()
-        val searchOrder = ((current + 1) until count) + (0 until current.coerceAtLeast(0))
-        val used = mutableSetOf<Int>()
-        val found = mutableListOf<Int>()
-        val stillQueued = mutableListOf<String>()
-        for (id in pendingPlayNext) {
-            val index = searchOrder.firstOrNull { it !in used && player.getMediaItemAt(it).mediaId == id } ?: continue
-            used.add(index)
-            found.add(index)
-            stillQueued.add(id)
+        if (pendingPlayNext.isEmpty()) return emptyList()
+        val timeline = player.currentTimeline
+        val waiting = pendingPlayNext.toHashSet()
+        val positions = HashMap<Any, Int>()
+        val window = Timeline.Window()
+        for (i in 0 until timeline.windowCount) {
+            val uid = timeline.getWindow(i, window).uid
+            if (i != player.currentMediaItemIndex && uid in waiting) positions[uid] = i
         }
-        if (stillQueued.size != pendingPlayNext.size) {
-            // Songs removed from the queue by hand are no longer waiting.
-            pendingPlayNext.clear()
-            pendingPlayNext.addAll(stillQueued)
+        // Songs removed from the queue by hand are no longer waiting.
+        pendingPlayNext.retainAll { it in positions }
+        return pendingPlayNext.map { positions.getValue(it) }
+    }
+
+    /** Replaces everything after the current song with [items], except the songs still waiting in the play-next line. */
+    private fun replaceUpcoming(items: List<MediaItem>) {
+        val waiting = pendingPlayNextIndices().toSet()
+        val waitingIds = waiting.map { player.getMediaItemAt(it).mediaId }.toSet()
+        var end = player.mediaItemCount
+        val first = player.currentMediaItemIndex + 1
+        for (i in player.mediaItemCount - 1 downTo first) {
+            if (i in waiting) {
+                if (i + 1 < end) player.removeMediaItems(i + 1, end)
+                end = i
+            }
         }
-        return found
+        if (first < end) player.removeMediaItems(first, end)
+        player.addMediaItems(items.filter { it.mediaId !in waitingIds })
     }
 
     /**
@@ -1956,7 +1970,10 @@ class MusicService :
     fun playNext(items: List<MediaItem>) {
         if (items.isEmpty()) return
         // If queue is empty or player is idle, play immediately instead
-        if (player.mediaItemCount == 0 || player.playbackState == STATE_IDLE) {
+        // (but an idle player, e.g. after a playback error, must not throw away songs that are already waiting)
+        if (player.mediaItemCount == 0 ||
+            (player.playbackState == STATE_IDLE && pendingPlayNextIndices().isEmpty())
+        ) {
             pendingPlayNext.clear()
             player.setMediaItems(items)
             player.prepare()
@@ -1983,7 +2000,6 @@ class MusicService :
             indicesToRemove.sortedDescending().forEach { index ->
                 player.removeMediaItem(index)
             }
-            pendingPlayNext.removeAll(itemIds)
         }
 
         // New songs go after the ones already waiting, so several "Play next"s play in the order they were added.
@@ -1991,8 +2007,9 @@ class MusicService :
         val lastPending = pendingPlayNextIndices().lastOrNull()?.takeIf { it > current }
         val insertIndex = ((lastPending ?: current) + 1).coerceIn(0, player.mediaItemCount)
 
-        pendingPlayNext.addAll(items.map { it.mediaId })
         player.addMediaItems(insertIndex, items)
+        val timeline = player.currentTimeline
+        items.indices.mapTo(pendingPlayNext) { timeline.windowUid(insertIndex + it) }
         player.prepare()
         enforcePlayNextOrder()
     }
@@ -2240,7 +2257,9 @@ class MusicService :
         }
         previousMediaItemIndex = player.currentMediaItemIndex
         // The song that just started is no longer waiting in the play-next line.
-        player.currentMediaItem?.mediaId?.let { pendingPlayNext.remove(it) }
+        if (!player.currentTimeline.isEmpty) {
+            pendingPlayNext.remove(player.currentTimeline.windowUid(player.currentMediaItemIndex))
+        }
 
         lastPlaybackSpeed = -1.0f // force update song
 
@@ -3701,6 +3720,21 @@ class MusicService :
         }
     }
 
+    /** Queue position and song id of the songs that were waiting in the play-next line, in play order. */
+    private fun readPersistedPlayNext(): List<Pair<Int, String>> {
+        val file = filesDir.resolve(PERSISTENT_PLAY_NEXT_FILE)
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            file.readLines().mapNotNull { line ->
+                val index = line.substringBefore(' ').toIntOrNull() ?: return@mapNotNull null
+                index to line.substringAfter(' ')
+            }
+        }.getOrElse {
+            Timber.tag(TAG).w(it, "Failed to read persisted play-next songs")
+            emptyList()
+        }
+    }
+
     private fun saveQueueToDisk() {
         if (player.mediaItemCount == 0) {
             Timber.tag(TAG).d("Skipping queue save - no media items")
@@ -3741,6 +3775,9 @@ class MusicService :
                         oos.writeObject(persistQueue)
                     }
                 }
+                filesDir.resolve(PERSISTENT_PLAY_NEXT_FILE).writeText(
+                    pendingPlayNextIndices().joinToString("\n") { "$it ${player.getMediaItemAt(it).mediaId}" }
+                )
                 Timber.tag(TAG).d("Queue saved successfully")
             }.onFailure {
                 Timber.tag(TAG).e(it, "Failed to save queue")
@@ -4065,16 +4102,39 @@ class MusicService :
         secPlayer.repeatMode = savedRepeatMode
         secPlayer.shuffleModeEnabled = savedShuffleEnabled
 
+        // The new player has its own queue entries and reports no transition to the song it starts on, so carry the
+        // play order and the play-next line over by position. Reshuffling here would bring back played songs.
+        val playOrder = if (player.shuffleModeEnabled) shuffledPlayOrder(player.currentTimeline) else null
+        if (savedShuffleEnabled && playOrder != null) {
+            secPlayer.setShuffleOrder(DefaultShuffleOrder(playOrder, System.currentTimeMillis()))
+        }
+        val waiting = pendingPlayNextIndices().filter { it != targetIndex }
+        val newTimeline = secPlayer.currentTimeline
+        pendingPlayNext.clear()
+        waiting.mapTo(pendingPlayNext) { newTimeline.windowUid(it) }
+        previousMediaItemIndex = targetIndex
+
         secPlayer.prepare()
         secPlayer.playWhenReady = true
 
         performCrossfadeSwap()
 
-        // Rebuild shuffle order on the new primary player if shuffle was active
-        if (savedShuffleEnabled) {
+        // Only needed if the old player had no shuffle order to carry over
+        if (savedShuffleEnabled && playOrder == null) {
             val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
             applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
         }
+    }
+
+    /** All queue positions of [timeline] in the order shuffle plays them. */
+    private fun shuffledPlayOrder(timeline: Timeline): IntArray? {
+        val order = ArrayList<Int>(timeline.windowCount)
+        var index = timeline.getFirstWindowIndex(true)
+        while (index != C.INDEX_UNSET && order.size < timeline.windowCount) {
+            order.add(index)
+            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true)
+        }
+        return order.toIntArray().takeIf { it.isNotEmpty() && it.size == timeline.windowCount }
     }
 
     private fun performCrossfadeSwap() {
@@ -4185,6 +4245,7 @@ class MusicService :
         const val ERROR_CODE_NO_STREAM = 1000001
         const val CHUNK_LENGTH = 512 * 1024L
         const val PERSISTENT_QUEUE_FILE = "persistent_queue.data"
+        const val PERSISTENT_PLAY_NEXT_FILE = "persistent_play_next.data"
         const val PERSISTENT_AUTOMIX_FILE = "persistent_automix.data"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
         const val MAX_CONSECUTIVE_ERR = 5
