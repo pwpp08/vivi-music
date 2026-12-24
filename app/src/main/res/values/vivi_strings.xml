@@ -971,8 +971,6 @@
 
     <string name="feat_license_title">License</string>
     <string name="feat_license_desc">General Public License v3.0</string>
-    <string name="feat_github_title">GitHub</string>
-    <string name="feat_github_desc">Open source project</string>
 
     <string name="join_telegram">Join our Telegram channel</string>
     <string name="welcome_update_check">Stay</string>

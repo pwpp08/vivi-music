@@ -824,8 +824,6 @@
     <string name="feat_update_desc">Mantenha-se sempre atualizado com o nosso atualizador embutido.</string>
     <string name="feat_license_title">Licença</string>
     <string name="feat_license_desc">Licença Pública Geral v3.0</string>
-    <string name="feat_github_title">GitHub</string>
-    <string name="feat_github_desc">Projecto de código aberto</string>
     <string name="join_telegram">Junte-se ao nosso canal Telegram</string>
     <string name="welcome_update_check">Fica.</string>
     <string name="welcome_update_status">Atualizado</string>
