@@ -823,8 +823,6 @@
     <string name="feat_update_desc">Always stay updated ilə our built-in updater.</string>
     <string name="feat_license_title">Lisenziya</string>
     <string name="feat_license_desc">General Public Lisenziya v3.0</string>
-    <string name="feat_github_title">GitHub</string>
-    <string name="feat_github_desc">Aç mənbə project</string>
     <string name="join_telegram">Telegram kanalımıza qoşul</string>
     <string name="welcome_update_check">Qal</string>
     <string name="welcome_update_status">Yeniləməd</string>
