@@ -32,9 +32,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
@@ -74,11 +72,11 @@ import com.xlollx.songport.R
 import com.xlollx.songport.ads.Ads
 import kotlinx.coroutines.launch
 
-private const val PAGES = 4
+private const val PAGES = 3
 
 /**
- * First start, in five pages: what Trackhop does (the services it joins), the three moves, the
- * Discover tab, how logins are kept and why the app is free (or has ads), and where the
+ * First start, in three pages: what Trackhop does (the services it joins), the three moves,
+ * how logins are kept and why the app is free (or has ads), and where the
  * documentation and the code are. Skip goes straight to the app; the last page's button starts it.
  */
 @Composable
@@ -92,7 +90,6 @@ fun OnboardingScreen(onDone: () -> Unit, onTour: () -> Unit = onDone) {
                 when (page) {
                     0 -> WelcomePage()
                     1 -> StepsPage()
-                    2 -> DiscoverIntroPage()
                     else -> TrustPage()
                 }
             }
@@ -198,20 +195,6 @@ private fun StepsPage() {
             StepRow(Icons.Filled.AccountCircle, stringResource(R.string.th_onboarding_step1_title), stringResource(R.string.th_onboarding_step1_desc))
             StepRow(Icons.Filled.PlaylistAdd, stringResource(R.string.th_onboarding_step2_title), stringResource(R.string.th_onboarding_step2_desc))
             StepRow(Icons.Filled.Schedule, stringResource(R.string.th_onboarding_step3_title), stringResource(R.string.th_onboarding_step3_desc))
-        }
-    }
-}
-
-/** Page 3: the Discover tab, the fun side: Wrapped, links for friends, how compatible you are. */
-@Composable
-private fun DiscoverIntroPage() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Hero { HeroIcon(Icons.Filled.AutoAwesome, 72.dp) }
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text(stringResource(R.string.th_onboarding_discover_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            StepRow(Icons.Filled.AutoAwesome, stringResource(R.string.th_onboarding_discover_wrapped_title), stringResource(R.string.th_onboarding_discover_wrapped_desc))
-            StepRow(Icons.Filled.Link, stringResource(R.string.th_onboarding_discover_link_title), stringResource(R.string.th_onboarding_discover_link_desc))
-            StepRow(Icons.Filled.QueueMusic, stringResource(R.string.th_onboarding_discover_mix_title), stringResource(R.string.th_onboarding_discover_mix_desc))
         }
     }
 }
