@@ -266,6 +266,14 @@ fun SearchScreen(
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                            } else {
+                                IconButton(onClick = { navController.navigate("spotify_scan") }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.qr_code_scanner),
+                                        contentDescription = stringResource(R.string.scan_spotify_code),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {

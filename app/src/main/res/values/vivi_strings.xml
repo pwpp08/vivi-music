@@ -844,6 +844,22 @@
     <string name="play_on_app">Play on vivimusic</string>
     <string name="recognized_track">Recognized Track</string>
 
+    <!-- Spotify code scanner -->
+    <string name="scan_spotify_code">Scan Spotify code</string>
+    <string name="scan_hint">Point the camera at a Spotify code or QR code</string>
+    <string name="scan_from_image">Scan from an image</string>
+    <string name="scan_opening">Opening…</string>
+    <string name="scan_camera_needed">Allow camera access to scan codes, or pick an image instead.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_camera_failed">The camera could not be started. You can still pick an image.</string>
+    <string name="scan_nothing_in_image">No Spotify code found in this image</string>
+    <string name="scan_not_spotify">This QR code is not a Spotify link</string>
+    <string name="scan_lookup_failed">Spotify could not look up this code (%1$s)</string>
+    <string name="scan_podcast_unsupported">Podcasts are not supported</string>
+    <string name="scan_import_playlist">Import “%1$s” from Spotify?</string>
+    <string name="scan_import">Import</string>
+    <string name="scan_again">Scan again</string>
+
     <!-- CSV Import Strings -->
     <string name="map_csv_columns">Map CSV Columns</string>
     <string name="first_row_is_header">First row is header</string>

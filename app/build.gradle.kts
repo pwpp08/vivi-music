@@ -277,6 +277,12 @@ dependencies {
 
     implementation(libs.ucrop)
 
+    // Spotify code / QR scanner
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
+    implementation(libs.zxing.core)
+
     implementation(libs.shimmer)
 
     implementation(libs.media3)

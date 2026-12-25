@@ -68,6 +68,7 @@ import com.music.vivi.ui.screens.settings.integrations.LastFMSettings
 import com.music.vivi.ui.screens.settings.integrations.ListenTogetherSettings
 import com.music.vivi.ui.screens.settings.integrations.GoogleMapsSettings
 import com.music.vivi.ui.screens.recognition.RecognitionScreen
+import com.music.vivi.ui.screens.scanner.SpotifyScanScreen
 import com.music.vivi.ui.screens.recognition.RecognitionHistoryScreen
 import com.music.vivi.ui.screens.settings.UpdateSettings
 import com.music.vivi.ui.screens.settings.NotificationPermission
@@ -475,6 +476,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("recognition") {
         RecognitionScreen(navController)
+    }
+
+    composable("spotify_scan") {
+        SpotifyScanScreen(navController)
     }
 
     composable("recognition_history") {

@@ -184,6 +184,12 @@ fun RecognitionScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { navController.navigate("spotify_scan") }) {
+                        Icon(
+                            painter = painterResource(R.drawable.qr_code_scanner),
+                            contentDescription = stringResource(R.string.scan_spotify_code)
+                        )
+                    }
                     IconButton(onClick = { navController.navigate("recognition_history") }) {
                         Icon(
                             painter = painterResource(R.drawable.history),

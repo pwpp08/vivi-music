@@ -54,6 +54,7 @@ horologist = "0.8.3-alpha"
 robolectric = "4.14.1"
 testCore = "1.6.1"
 zxing = "3.5.3"
+camerax = "1.7.0"
 
 
 [libraries]
@@ -188,6 +189,9 @@ room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 test-core = { module = "androidx.test:core", version.ref = "testCore" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.15.0" }
+camerax-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 
